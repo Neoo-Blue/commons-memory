@@ -169,6 +169,41 @@ def _rooms(s: Store, agent_id: str, task_type: str) -> list[tuple[float, dict]]:
     return out
 
 
+PERIOD_S = {"5h": 5 * 3600, "daily": 86400, "weekly": 7 * 86400, "monthly": 30 * 86400}
+
+
+def covers(window: str, model: str | None) -> bool:
+    """Does this window limit this model? An agent-wide window limits every model; a scoped one only its own group
+    (claude:weekly_scoped:fable -> Fable; antigravity:claude_and_gpt_models:weekly -> its Claude and GPT models)."""
+    if not _scoped(window):
+        return True
+    m, parts = (model or "").lower(), window.lower().split(":")
+    if "weekly_scoped" in parts:
+        names = parts[-1:]
+    else:
+        names = [x for p in parts if p.endswith("_models") for x in p[:-7].split("_") if x and x != "and"]
+    return any(n in m for n in names)
+
+
+def model_room(s: Store, agent_id: str, model: str | None) -> tuple[float | None, float]:
+    """(room left for this model after the user's reserve, 0..1, its tightest window deciding; how far ahead of pace it
+    is, 0..1: the share of its usage that would expire unused if work kept arriving at the window's even pace).
+    Half a week's allowance left with a tenth of the week to go is 0.4 ahead: use it before it resets.
+    None = no window covers the model, so nothing is known."""
+    ws = [w for w in windows(s, agent_id) if covers(w["window"], model)]
+    if not ws:
+        return None, 0.0
+    t, room, ahead = now(), 1.0, None
+    for w in ws:
+        free = max(0.0, 100 - w["used_pct"] - reserve(s, agent_id, w)) / 100
+        room = min(room, free)
+        span = PERIOD_S.get(w["period"])
+        if span and w["resets_at"] and w["resets_at"] > t:
+            a = free - min(1.0, (w["resets_at"] - t) / span)
+            ahead = a if ahead is None else min(ahead, a)  # spending draws on every window that covers the model
+    return room, max(0.0, ahead or 0.0)
+
+
 def can_take(s: Store, agent_id: str, task_type: str = "general") -> tuple[bool, float | None, str | None]:
     """(has headroom for one more task of this type, when the blocking window resets, which window blocks).
     No reported windows = unknown = allowed (an agent that never reports is limited only by its own errors)."""

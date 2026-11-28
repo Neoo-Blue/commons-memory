@@ -317,6 +317,9 @@ def daemon(args, store=None, log=lambda m: print(m, file=sys.stderr, flush=True)
         tgt = next((m["meta"] for m in msgs if (m.get("meta") or {}).get("model") or (m.get("meta") or {}).get("effort")), {})
         model = tgt.get("model") or ""
         env = os.environ | {"COMMONS_MODEL_FULL": model, "COMMONS_EFFORT": tgt.get("effort") or "",
+                            # the steps the hub assigned and this service claimed: a run script may open files and
+                            # the shell for these, and keep a run woken by mail alone to the Commons tools
+                            "COMMONS_SUBTASKS": ",".join(claimed),
                             # an agent's own catalog is listed as <agent>/<model>: its CLI wants just <model>
                             "COMMONS_MODEL": model.split("/", 1)[1] if "/" in model else model}
         suffix = re.search(r"-(minimal|low|medium|high|xhigh|max)$", env["COMMONS_MODEL"])
