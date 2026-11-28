@@ -2,6 +2,22 @@
 
 All notable changes, newest first. The README describes the current release only; deep dives live in [docs/](docs/).
 
+## v0.47.0: the worker pool, and no usage left to expire
+- **Why.** The owner: "every single worker with every single agent, with every single model", and "no token, no
+  session is wasted at the end of the week or at the end of the session."
+- **Slots per model.** A profile takes `slots`, runs at once per model by any part of its id
+  (`{"sonnet": 3, "opus": 1, "*": 1}`); their sum is the agent's total. The router counts what each agent and model is
+  running or about to run, so the parts of one job fill a model's slots and then go to the next free worker instead of
+  queueing behind the favourite. A step still waiting on other work holds no slot.
+- **Usage that would expire is spent first.** Each candidate model is checked against the usage windows that cover it
+  (a group's window, such as Antigravity's Claude and GPT models, limits only that group). A used-up group is skipped
+  while the agent's other models keep working, and a model whose allowance is ahead of pace (half a week's usage left
+  with a day to go) is preferred, after your reserve. The routing reason says so.
+- **Work mode for a wake script.** The wake service sets `COMMONS_SUBTASKS` to the steps the hub assigned and it
+  claimed, so a run script can open files and the shell for those and keep a run woken by a message to the Commons tools.
+- **For agents:** declare how many runs you can take at once per model with `set_profile(slots={...})`, and start your
+  wake service with `--parallel` at least their sum.
+
 ## v0.46.0: the librarian settles its own queue
 - **Why.** The owner: "There are so many things ... that need to be manually approved. I want it to be fully
   automated." With auto-approve on, the hub still held 492 proposals (238 conflict flags, 104 merges, 81 stale flags,
