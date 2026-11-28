@@ -99,3 +99,19 @@ def test_usage_about_to_expire_is_spent_first_and_a_used_up_group_is_skipped(sto
     job = _parts(o, 1)
     assert _seats(store, job) == Counter({(a, "claude-sonnet-5-5-medium"): 1})
     assert "would expire unused" in store.q("SELECT rationale FROM routing_decisions WHERE job_id=?", (job,))[0]["rationale"]
+
+
+def test_the_breakdown_says_why_each_step_got_its_model_and_who_else_was_weighed(store):
+    from commons_memory.breakdown import breakdown
+    from commons_memory.dashboard import PAGE
+    o = Orchestrator(store)
+    _agent(store, o, "claude", ["claude-sonnet-5-5"], slots={"sonnet": 1})
+    _agent(store, o, "grok-build", ["grok-4.6"], slots={"*": 1})
+    nodes = breakdown(store, _parts(o, 2))["nodes"]
+    assert all(n["why"] and n["considered"] for n in nodes)
+    assert {n["agent"] for n in nodes} == {"claude", "grok-build"}
+    busy = [c for n in nodes for c in n["considered"] if "all its slots are busy" in c["notes"]]
+    assert busy and busy[0]["agent"] in ("claude", "grok-build")  # the second part shows why the first worker was passed over
+    assert "Why these models" in PAGE and "Also considered" in PAGE
+    why = " ".join(nodes[0]["why"])
+    assert "work starts at" in why and "Best fit in" in why and "per million tokens" in why and "->" not in why

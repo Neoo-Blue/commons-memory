@@ -13,6 +13,34 @@ def _j(x, d):
         return d
 
 
+_PLAIN = (
+    (r"^policy (\w+): (\w+) effort, (\w+) tier$", r"\1 work starts at \2 effort on the \3 tier of models."),
+    (r"^difficulty (\w+) \((.+)\) -> (\w+)$", r"This step looks \1 (\2), so the effort was set to \3."),
+    (r"^card: (\w+) criticality x (\w+) difficulty \((.+)\) -> (\w+) tier, (\w+) effort$",
+     r"It is marked \1 criticality and looks \2 (\3), so it goes to the \4 tier at \5 effort."),
+    (r"^retry ladder: attempt (\d+) after (.+) -> (\w+) effort$", r"Attempt \1, after the last one ended in \2: the effort was raised to \3."),
+    (r"^retry ladder: effort already (\w+) -> stronger model$", r"The effort was already at \1, so a stronger model was chosen."),
+    (r"^budget: (.+) left -> cost-first$", r"Only \1 of the budget is left, so cost came first."),
+    (r"^mode ([\w-]+): (.+?) / (.+) \(quality ([\d.]+), \$([\d.]+)/M, (.+)\)$",
+     r"Best fit in \1 mode: \2 on \3, with a quality score of \4 out of 1, at $\5 per million tokens; it is \6."),
+    (r"^(.+): (\d+)% of its usage would expire unused$", r"\1 has \2% of its usage about to reset unused, so it was preferred."),
+    (r"^(.+): all its slots are busy$", r"Every worker that fits was busy, so this waits in line for \1."),
+    (r"^(.+): its usage window is used up$", r"\1 is out of usage for this model, and nobody else could take it."),
+    (r"^review by a different model family than the author \((.+)\)$", r"The check goes to a different model family than the author (\1)."),
+    (r"^(model|effort) (.+), chosen by the sender$", r"The sender chose the \1: \2."),
+)
+
+
+def plain(reason: str) -> str:
+    """One routing reason as a sentence a person can read; an unknown one is shown as it was written."""
+    import re
+    for pat, rep in _PLAIN:
+        if re.match(pat, reason):
+            out = re.sub(pat, rep, reason)
+            return out[:1].upper() + out[1:]
+    return reason
+
+
 def breakdown(s: Store, job_id: str, result_chars: int = 600) -> dict:
     j = s.q("SELECT * FROM jobs WHERE id=?", (job_id,))
     if not j:
@@ -48,7 +76,13 @@ def breakdown(s: Store, job_id: str, result_chars: int = 600) -> dict:
             "id": st["id"], "key": st["key"], "type": st["type"], "title": st["title"], "status": st["status"],
             "priority": st["priority"], "agent": name(st["claimed_by"] or st["assigned_agent"] or last.get("agent_id")),
             "model": last.get("model"), "effort": last.get("level"), "difficulty": last.get("difficulty"),
-            "rationale": last.get("rationale"), "attempts": st["attempts"], "max_attempts": st["max_attempts"],
+            "rationale": last.get("rationale"),
+            # why this agent and model: each reason on its own line, then who else was weighed and what counted against them
+            "why": [plain(x) for x in (last.get("rationale") or "").split("; ") if x],
+            "considered": [{"agent": name(a.get("agent")) or a.get("agent"), "model": a.get("model"),
+                            "score": a.get("util"), "presence": a.get("presence"), "notes": a.get("notes") or []}
+                           for a in _j(last.get("alternatives"), [])],
+            "attempts": st["attempts"], "max_attempts": st["max_attempts"],
             "escalations": [{"attempt": d["attempt"], "model": d["model"], "effort": d["level"], "outcome": d["outcome"],
                              "agent": name(d["agent_id"])} for d in dec],
             "gate_of": key_of.get(st["gate_of"]) if st["gate_of"] else None, "verdict": _j(st["verdict"], st["verdict"]),
