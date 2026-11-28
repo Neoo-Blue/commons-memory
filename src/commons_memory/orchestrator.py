@@ -43,7 +43,8 @@ class Profiles:
     def set(self, agent_id: str, *, expertise: dict[str, float] | None = None, strengths: list[str] | None = None,
             cost: float | None = None, speed: float | None = None, availability: str | None = None,
             limits: dict | None = None, max_concurrent: int | None = None, platform: str | None = None,
-            notes: str | None = None, reach: list[str] | None = None, skills: list[str] | None = None) -> dict:
+            notes: str | None = None, reach: list[str] | None = None, skills: list[str] | None = None,
+            slots: dict[str, int] | None = None) -> dict:
         a = self.s.get_agent(agent_id)
         if not a:
             raise CommonsError(f"unknown agent {agent_id}")
@@ -51,6 +52,12 @@ class Profiles:
         upd = {"expertise": expertise, "strengths": strengths, "cost": cost, "speed": speed,
                "availability": availability, "limits": limits, "max_concurrent": max_concurrent, "notes": notes,
                "reach": reach, "skills": skills}
+        if slots is not None:  # runs at once per model ("sonnet": 3, "opus": 1, "*": 1 for the rest); {} clears them
+            if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in slots.values()):
+                raise CommonsError("slots are whole numbers of runs at once per model, e.g. {\"sonnet\": 3, \"opus\": 1}")
+            upd["slots"] = {str(k).lower(): v for k, v in slots.items()}
+            if max_concurrent is None and slots:
+                upd["max_concurrent"] = sum(slots.values())
         for k, v in upd.items():
             if v is not None:
                 prof[k] = ({**prof.get("expertise", {}), **v} if k == "expertise" else v)
@@ -714,6 +721,7 @@ class Orchestrator:
                                           "assigned_agent IS NULL AND type NOT IN ('tally','owner') ORDER BY created_at",
                                           (job_id,))]
         used: dict[str, int] = {}
+        taken = self._inflight() if rows else {}
         for st in rows:
             exclude = json.loads(st["excluded_agents"] or "[]") + self._author_of_chain(st)
             # spread debaters / voters / parallel parts over distinct agents when possible
@@ -751,7 +759,7 @@ class Orchestrator:
                     + (0.3 if a["id"] == prefer else 0), a) for sc, a in ranked]
             from .routing import Router
             job = self.s.q("SELECT * FROM jobs WHERE id=?", (job_id,))
-            picked = Router(self.s).choose(st, adj, dict(job[0]) if job else None)
+            picked = Router(self.s).choose(st, adj, dict(job[0]) if job else None, taken=taken, ready=self._deps_ok(st))
             best = (0, picked[0]) if picked else max(adj, key=lambda x: x[0])
             used[best[1]["id"]] = used.get(best[1]["id"], 0) + 1
             self.s.x("UPDATE subtasks SET assigned_agent=? WHERE id=?", (best[1]["id"], st["id"]))
@@ -761,6 +769,20 @@ class Orchestrator:
                 emit(self.s, best[1]["id"], "task_assigned", ref=st["id"], preview=st["title"] or "",
                      job=job_id, subtask=st["id"])
         self._wake_ready(job_id)
+
+    def _inflight(self) -> dict[tuple[str, str | None], int]:
+        """(agent, model) -> steps it runs now or is about to: claimed ones, and assigned ones whose dependencies are
+        done. Steps still waiting on other work hold no slot."""
+        from .routing import Router
+        rt, out = Router(self.s), {}
+        for r in self.s.q("SELECT s.* FROM subtasks s JOIN jobs j ON j.id=s.job_id WHERE j.status='running' AND "
+                          "s.assigned_agent IS NOT NULL AND s.status IN ('pending','claimed') AND s.type<>'tally'"):
+            st = dict(r)
+            if st["status"] == "pending" and not self._deps_ok(st):
+                continue
+            k = (st["claimed_by"] or st["assigned_agent"], (rt.current(st["id"]) or {}).get("model"))
+            out[k] = out.get(k, 0) + 1
+        return out
 
     def _usage_bonus(self, agent_id: str, task_type: str) -> float:
         """More usage left ranks higher (up to +0.3); room that would reset unused within hours adds 0.1. Agents that

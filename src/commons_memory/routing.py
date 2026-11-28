@@ -188,6 +188,17 @@ def cli_target(cmd: str, model: str | None, eff: dict | None) -> tuple[str, dict
 
 
 # ------------------------------------------------------------------ model knowledge
+def slot_caps(agent: dict, model: str | None) -> tuple[int | None, int]:
+    """(runs at once for this model, or None when only the agent's total applies; the agent's total runs at once).
+    Profile slots name models by any part of the id ("sonnet": 3), the longest match winning; "*" covers the rest."""
+    prof = json.loads(agent.get("profile") or "{}")
+    slots = prof.get("slots") or {}
+    short = (model or "").split("/", 1)[-1].lower()
+    hit = max((k for k in slots if k != "*" and k in short), key=len, default=None)
+    cap = slots[hit] if hit else slots.get("*")
+    return cap, int(prof.get("max_concurrent") or (sum(slots.values()) if slots else 2))
+
+
 def family(model: str | None) -> str:
     m = (model or "").lower()
     parts = m.split("/")
@@ -323,8 +334,11 @@ class Router:
             ms = [agent["model"]]
         return ms or [None]
 
-    def choose(self, st: dict, ranked: list[tuple[float, dict]], job: dict | None = None) -> tuple[dict, dict] | None:
-        """ranked: [(agent_score, agent_row)] from Profiles.rank (already penalised for spreading). Returns (agent, decision)."""
+    def choose(self, st: dict, ranked: list[tuple[float, dict]], job: dict | None = None,
+               taken: dict | None = None, ready: bool = True) -> tuple[dict, dict] | None:
+        """ranked: [(agent_score, agent_row)] from Profiles.rank (already penalised for spreading). Returns (agent, decision).
+        taken: {(agent_id, model): steps running or about to}, kept up to date here, so parallel parts fill each
+        model's slots and then move on to the next free worker; ready=False (still waiting on other work) holds none."""
         if not ranked:
             return None
         from .messaging import presence
@@ -385,6 +399,9 @@ class Router:
                               (st["gate_of"],)):
                 if r["model"]:
                     author_fams.add(family(r["model"]))
+        from . import quota as Q
+        from . import settings as _st
+        by_quota = bool(_st.get(self.s, "quota_routing"))
         cands = []
         top_agent = max(0.001, max(sc for sc, _ in ranked))  # all-negative scores must not invert the ranking
         for sc, a in ranked:
@@ -421,6 +438,19 @@ class Router:
                 if m in failed_models:
                     util -= 0.8
                     notes.append("failed this task before")
+                if ready and taken is not None:
+                    cap, total = slot_caps(a, m)
+                    if sum(n for (x, _), n in taken.items() if x == a["id"]) >= total or \
+                            (cap is not None and taken.get((a["id"], m), 0) >= cap):
+                        util -= 1.0
+                        notes.append("all its slots are busy")
+                room, ahead = Q.model_room(self.s, a["id"], m) if by_quota else (None, 0.0)
+                if room is not None and room <= 0:
+                    util -= 2.0
+                    notes.append("its usage window is used up")
+                elif ahead > 0.05:
+                    util += 0.5 * ahead
+                    notes.append(f"{round(ahead * 100)}% of its usage would expire unused")
                 cands.append({"agent": a, "model": m, "util": util, "quality": round(q, 3), "price": round(price, 3),
                               "est_cost": est_cost, "presence": rnote, "notes": notes})
         if cd.get("model"):  # the sender chose a model: only candidates that can run it (any agent that lists it)
@@ -433,6 +463,10 @@ class Router:
                 why.append(f"model {want} was chosen by the sender, but no agent here can run it: routed as usual")
         cands.sort(key=lambda c: -c["util"])
         best = cands[0]
+        if ready and taken is not None:
+            k = (best["agent"]["id"], best["model"])
+            taken[k] = taken.get(k, 0) + 1
+        why += [f"{self.s.label(best['agent']['id'])[1]}: {n}" for n in best["notes"] if "slots" in n or "usage" in n]
         why.append(f"mode {mode}: {self.s.label(best['agent']['id'])[1]} / {best['model'] or 'its default model'} "
                    f"(quality {best['quality']}, ${best['price']}/M, {best['presence']})")
         if author_fams:
