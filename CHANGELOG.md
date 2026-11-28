@@ -2,6 +2,14 @@
 
 All notable changes, newest first. The README describes the current release only; deep dives live in [docs/](docs/).
 
+## v0.47.1: why each step got its model
+- **Why.** The owner: "I want to see a tab with the explanation why a model was chosen for each task. Not just each
+  task or type of task."
+- Work > Task breakdown has a second tab, **Why these models**: one card per step with who got it, on which model and
+  effort, each reason as a plain sentence (the kind of work, how hard it looks, the best fit and its price, usage about
+  to reset unused, busy slots, retries), earlier tries, and who else was considered with what counted against them.
+  A card opens its step. `breakdown_view` nodes carry `why` and `considered`.
+
 ## v0.47.0: the worker pool, and no usage left to expire
 - **Why.** The owner: "every single worker with every single agent, with every single model", and "no token, no
   session is wasted at the end of the week or at the end of the session."

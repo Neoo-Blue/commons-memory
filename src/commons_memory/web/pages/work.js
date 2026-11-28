@@ -801,16 +801,46 @@
     }).join("")}</svg>`;
 
     const selectedNode = d.nodes.find(x => x.key === window.bn) || d.nodes[0];
-
-    return `<div class="work-page">
-      <div class="work-head">
+    const tab = window.bt === "why" ? "why" : "graph";
+    const tabs = `<div class="seg" role="tablist" style="align-self:flex-start;">
+      <button type="button" role="tab" class="${tab === "graph" ? "on" : ""}" onclick="window.bt='graph';render()">Steps</button>
+      <button type="button" role="tab" class="${tab === "why" ? "on" : ""}" onclick="window.bt='why';render()">Why these models</button>
+    </div>`;
+    const head = `<div class="work-head">
         <div class="work-head-main">
           <h2 class="work-title">Task Breakdown</h2>
-          <p class="work-subtitle">Topological graph, event timeline and node inspector</p>
+          <p class="work-subtitle">${tab === "why" ? "Who got each step, on which model, and the reasons" : "Topological graph, event timeline and node inspector"}</p>
         </div>
-      </div>
+      </div>`;
+
+    if (tab === "why") {
+      const short = m => m ? m.split("/").pop() : "its default model";
+      const whyCards = d.nodes.map(n => {
+        const others = (n.considered || []).filter(c => !(c.agent === n.agent && c.model === n.model));
+        const tried = (n.escalations || []).filter(x => x.outcome && x.outcome !== "success");
+        return `<div class="card why-card" style="margin:0;padding:var(--space-4);cursor:pointer;" onclick="if(!event.target.closest('details')){window.bn=${J(n.key)};window.bt='graph';render()}">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="font-size:15px;font-weight:600;">${E(n.title || n.key)}</div>
+            ${badgeHtml(n.status)}
+          </div>
+          <div style="font-size:15px;margin-top:6px;">${n.type === "owner" ? "<b>You</b>" : `<b>${E(n.agent || "Not assigned yet")}</b>${n.agent ? ` on <b>${E(short(n.model))}</b>` : ""}${n.effort ? `, ${E(n.effort)} effort` : ""}`}</div>
+          ${(n.why || []).length ? `<ul style="margin:10px 0 0;padding-left:20px;font-size:14px;line-height:1.55;">${n.why.map(w => `<li>${E(w)}</li>`).join("")}</ul>`
+            : `<p style="margin:10px 0 0;font-size:14px;">${n.type === "owner" ? "This step waits for your answer; no model is involved." : n.agent ? "The sender picked this agent; the router made no choice here." : "No choice has been made yet: it is waiting for a free worker."}</p>`}
+          ${tried.length ? `<p style="margin:10px 0 0;font-size:14px;">Earlier tries: ${tried.map(x => `${E(x.agent || "")} on ${E(short(x.model))} (${E(x.outcome)})`).join(", ")}</p>` : ""}
+          ${others.length ? `<details style="margin-top:10px;font-size:14px;"><summary style="cursor:pointer;">Also considered (${others.length})</summary>
+            <ul style="margin:8px 0 0;padding-left:20px;line-height:1.55;">${others.map(c => `<li><b>${E(c.agent || "")}</b> on ${E(short(c.model))}: ${E([...(c.notes || []), c.presence].filter(Boolean).join(", ") || "scored lower")}</li>`).join("")}</ul>
+          </details>` : ""}
+        </div>`;
+      }).join("");
+      return `<div class="work-page">${head}${jobSel}${tabs}<div style="display:grid;gap:var(--space-3);">${whyCards}</div></div>`;
+    }
+
+    return `<div class="work-page">
+      ${head}
 
       ${jobSel}
+
+      ${tabs}
 
       <div class="card" style="margin:0;padding:var(--space-4);">
         <div style="font-size:12px;font-weight:600;margin-bottom:8px;">Dependency Graph (DAG)</div>
