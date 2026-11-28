@@ -52,7 +52,9 @@ def test_parallel_parts_fill_each_models_slots_then_move_to_the_next_worker(stor
     assert sum(seats.values()) == 5
     assert seats[(c, "claude-sonnet-5-5")] == 2 and seats[(c, "claude-opus-5-5")] == 1 and seats[(g, "grok-4.6")] == 2
     # a second job arrives while those five still hold their slots: it queues, and no seat is skipped as "free"
-    assert sum(o._inflight().values()) == 5
+    held = o._inflight()  # rebuilt from the database, model by model, for whatever job is allocated next
+    assert held == {(c, "claude/claude-sonnet-5-5"): 2, (c, "claude/claude-opus-5-5"): 1, (g, "grok-build/grok-4.6"): 2}
+    assert Q.covers("grok:product:grokbuild", "grok-build/grok-4.6")  # an agent-wide window covers every model
 
 
 def test_a_step_waiting_on_other_work_holds_no_slot(store):
