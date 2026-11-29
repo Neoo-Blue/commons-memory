@@ -112,13 +112,16 @@ def test_key_use_by_an_agent_on_a_hook_job_always_goes_to_the_owner(store):
     settings.put(store, "auto_approve_all", True)
     j = EV.inbound(store, EV.hook_token(store), {"title": "Rotate the keys please"})["job_id"]
     sid = store.q("SELECT id FROM subtasks WHERE job_id=?", (j,))[0]["id"]
-    assert V.from_hook(store, a) is None                                             # assigned is not yet working on it
+    assert V.from_hook(store, a) == j                                                # given the step: already counts
+    assert V.from_hook(store, store.ensure_agent("bystander")) is None
     assert o.claim(a, sid, 600)
     assert V.from_hook(store, a) == j
     d = V.decide(store, a, "GET https://api.example.com/keys, to rotate them as asked", "read", "low", "example")
     assert d["verdict"] == "ask_user" and "webhook" in d["reason"]                   # not a judge, not approve-everything
     o.complete(sid, a, "looked into it", success=True)
-    assert V.from_hook(store, a) is None
+    assert V.from_hook(store, a) == j                                                # handing it in first frees nothing
+    store.x("UPDATE subtasks SET updated_at=updated_at-3600 WHERE id=?", (sid,))
+    assert V.from_hook(store, a) is None                                             # half an hour later it is over
 
 
 def test_an_oversized_hook_payload_is_refused(store):

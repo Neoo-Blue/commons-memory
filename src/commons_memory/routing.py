@@ -209,9 +209,11 @@ def pool(s: Store) -> list[dict]:
     for r in s.q("SELECT st.id, st.title, st.job_id, st.status, st.deps, st.claimed_by, st.assigned_agent FROM subtasks st "
                  "JOIN jobs j ON j.id=st.job_id WHERE j.status='running' AND st.assigned_agent IS NOT NULL AND "
                  "st.status IN ('pending','claimed') AND st.type<>'tally'"):
+        deps = json.loads(r["deps"] or "[]")
+        deps = [str(x) for x in deps] if isinstance(deps, list) else []
         if r["status"] == "pending" and s.q(  # still waiting on other work: holds no slot (as in Orchestrator._inflight)
-                f"SELECT 1 FROM subtasks WHERE id IN ({','.join('?' * len(json.loads(r['deps'] or '[]'))) or 'NULL'}) "
-                "AND status<>'done' LIMIT 1", tuple(json.loads(r["deps"] or "[]"))):
+                f"SELECT 1 FROM subtasks WHERE id IN ({','.join('?' * len(deps)) or 'NULL'}) AND status<>'done' LIMIT 1",
+                tuple(deps)):
             continue
         d = s.q("SELECT model FROM routing_decisions WHERE subtask_id=? ORDER BY created_at DESC LIMIT 1", (r["id"],))
         held.setdefault(r["claimed_by"] or r["assigned_agent"], []).append(

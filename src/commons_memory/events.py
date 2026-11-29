@@ -123,7 +123,7 @@ def inbound(s: Store, token: str, payload: dict, gh_event: str = "") -> dict:
     if not title:
         raise CommonsError("send {title, body}")
     per_hour = int(os.environ.get("COMMONS_HOOK_PER_HOUR", "30"))
-    if s.q("SELECT COUNT(*) c FROM audit WHERE action='event.job' AND ts>?", (now() - 3600,))[0]["c"] >= per_hour:
+    if s.q("SELECT COUNT(*) c FROM audit WHERE action='event.hook' AND ts>?", (now() - 3600,))[0]["c"] >= per_hour:
         raise CommonsError("too many hook requests this hour")
     # The token proves only that the sender knows the URL (it sits in proxy logs and in whatever service was given
     # it), and the text is often relayed from an alert or a form. So all of it, title included, reaches the agent
@@ -135,4 +135,5 @@ def inbound(s: Store, token: str, payload: dict, gh_event: str = "") -> dict:
             + untrusted(f"{title}\n{body}".strip(), "hook"))
     jid = _job(s, "Webhook request " + time.strftime("%b %d %H:%M", time.gmtime()), text, payload.get("project"))
     s.x("INSERT OR REPLACE INTO meta VALUES(?, 'hook')", (f"origin:{jid}",))
+    s.audit(None, "event.hook", jid)  # counted for the hourly cap; GitHub events have their own filters and don't count
     return {"job_id": jid}

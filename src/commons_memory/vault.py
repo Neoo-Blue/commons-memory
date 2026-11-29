@@ -474,10 +474,13 @@ def judge(s: Store, agent_id: str, cred: dict, method: str, url: str, justificat
 
 
 def from_hook(s: Store, agent_id: str) -> str | None:
-    """The webhook-born job this agent holds a step of right now, if any (events.inbound marks them). While it does,
-    none of its key uses are decided by a judge or by approve-everything: its instructions came from outside."""
+    """The webhook-born job this agent has a step of, if any (events.inbound marks them): a step it holds or was given
+    (parts it split off and retries stay in the same job), or one it finished in the last half hour, so handing the
+    step in first doesn't free the key. While that lasts, none of its key uses are decided by a judge or by
+    approve-everything: its instructions came from outside."""
     r = s.q("SELECT st.job_id FROM subtasks st JOIN meta m ON m.key = 'origin:' || st.job_id "
-            "WHERE st.claimed_by=? AND st.status='claimed' AND m.value='hook' LIMIT 1", (agent_id,))
+            "WHERE m.value='hook' AND (st.claimed_by=? OR st.assigned_agent=?) AND "
+            "(st.status IN ('pending','claimed') OR st.updated_at>?) LIMIT 1", (agent_id, agent_id, now() - 1800))
     return r[0]["job_id"] if r else None
 
 
