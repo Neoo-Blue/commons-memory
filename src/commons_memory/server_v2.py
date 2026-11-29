@@ -13,6 +13,15 @@ def _js(o):
     return json.dumps(o, ensure_ascii=False, default=str, separators=(",", ":"))
 
 
+def _clamp_wait(wait) -> int:
+    """Seconds a caller may block on a job: at least 5, at most 30 minutes."""
+    try:
+        secs = int(wait)
+    except (TypeError, ValueError):
+        secs = 300
+    return min(1800, max(5, secs))
+
+
 def register_v2(mcp, store, who):
     orch = Orchestrator(store)
     usage = Usage(store)
@@ -68,6 +77,57 @@ def register_v2(mcp, store, who):
         return _js(orch.submit(task, pattern=pattern, project=project or None, agent_id=me(agent, api_key), n=n,
                                budget=budget, dag=dag, context_pack=context_pack or None,
                                dedupe=dedupe, stages=stages or None))
+
+    _FINAL = ("done", "failed", "cancelled")
+    _STILL = ("still running: the result arrives in your messages when it finishes, "
+              "or call job_status(job_id)")
+
+    def _run_payload(st: dict, seconds: float, timed_out: bool = False) -> dict:
+        subs = st.get("subtasks") or []
+        models: dict[str, str | None] = {}
+        if subs:
+            for r in store.q("SELECT subtask_id, model FROM routing_decisions WHERE job_id=? ORDER BY created_at",
+                             (st["job_id"],)):
+                models[r["subtask_id"]] = r["model"]
+            keys = [f"card:{s['id']}" for s in subs]
+            qmarks = ",".join("?" * len(keys))
+            for r in store.q(f"SELECT key, value FROM meta WHERE key IN ({qmarks})", keys):
+                sid = r["key"][5:]
+                if not models.get(sid):
+                    try:
+                        models[sid] = json.loads(r["value"]).get("model")
+                    except (ValueError, TypeError):
+                        pass
+        steps = [{"key": s["key"], "title": s["title"], "agent": s.get("agent"),
+                  "model": models.get(s["id"]), "status": s["status"]} for s in subs]
+        out = {"job_id": st["job_id"], "status": "running" if timed_out else st["status"],
+               "result": st.get("result"), "seconds": round(seconds, 1), "steps": steps}
+        if timed_out:
+            out["note"] = _STILL
+        return out
+
+    @mcp.tool()
+    def run(task: str, wait: int = 300, pattern: str = "auto", project: str = "",
+            agent: str = "", api_key: str = "") -> str:
+        """Hand a task to the pool and get the finished, checked result back in this same call. Commons picks the
+        agents and models, runs the checks, and returns the result; if it takes longer than `wait` seconds you get the
+        job id and the result arrives in your messages."""
+        import time
+        from .messaging import HUB
+        secs = _clamp_wait(wait)
+        # Same submission as submit_task: dedupe on, caller identity from me(). model/effort are not arguments there.
+        submitted = orch.submit(task, pattern=pattern, project=project or None, agent_id=me(agent, api_key),
+                                dedupe=True)
+        jid = submitted["job_id"]
+        t0 = time.time()
+        deadline, seq = t0 + secs, HUB.seq
+        while True:  # HUB.wait, like ask: no store transaction is held across the sleep
+            st = orch.status(jid)
+            if st["status"] in _FINAL:
+                return _js(_run_payload(st, time.time() - t0))
+            if time.time() >= deadline:
+                return _js(_run_payload(st, time.time() - t0, timed_out=True))
+            seq = HUB.wait(seq, min(1.0, max(0.05, deadline - time.time())))
 
     @mcp.tool()
     def job_status(job_id: str = "", status: str = "", format: str = "text") -> str:
