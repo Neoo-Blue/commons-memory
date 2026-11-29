@@ -473,6 +473,17 @@ def judge(s: Store, agent_id: str, cred: dict, method: str, url: str, justificat
     return decide(s, agent_id, state, scope, cred["risk"], cred["name"])
 
 
+def from_hook(s: Store, agent_id: str) -> str | None:
+    """The webhook-born job this agent has a step of, if any (events.inbound marks them): a step it holds or was given
+    (parts it split off and retries stay in the same job), or one it finished in the last half hour, so handing the
+    step in first doesn't free the key. While that lasts, none of its key uses are decided by a judge or by
+    approve-everything: its instructions came from outside."""
+    r = s.q("SELECT st.job_id FROM subtasks st JOIN meta m ON m.key = 'origin:' || st.job_id "
+            "WHERE m.value='hook' AND (st.claimed_by=? OR st.assigned_agent=?) AND "
+            "(st.status IN ('pending','claimed') OR st.updated_at>?) LIMIT 1", (agent_id, agent_id, now() - 1800))
+    return r[0]["job_id"] if r else None
+
+
 def decide(s: Store, agent_id: str, state: str, scope: str, risk: str = "normal", audit_ref: str = "") -> dict:
     """The decision chain on any described action (credential use, an upstream MCP tool call): the first judge that
     answers decides, risky writes go to the user, and the user is always the last stop.
@@ -480,6 +491,11 @@ def decide(s: Store, agent_id: str, state: str, scope: str, risk: str = "normal"
     Setup's approve-everything means the user is never asked: what would have gone to them is allowed. The judges still
     screen every call, so a call with no sound reason, or a destructive change nobody asked for, is still refused."""
     from . import settings
+    hook = from_hook(s, agent_id)
+    if hook:  # before any judge, and whatever approve-everything says: an outsider's text must not reach a key
+        return {"verdict": "ask_user", "scope": scope, "scores": {}, "via": None,
+                "reason": f"this agent is working on a request that came in through the webhook ({hook}), "
+                          "so you decide each key use while it does"}
     auto = bool(settings.get(s, "auto_approve_all"))
     r = _decide(s, agent_id, state, scope, risk, audit_ref, auto)
     if not auto or r["verdict"] != "ask_user":

@@ -156,3 +156,4 @@ COMMONS_THREADS	Worker threads for sync tool calls and long-polls on the HTTP hu
 COMMONS_DASHBOARD_TOKENS	Per-user dashboard tokens are optional: `0` turns them off on this hub (they stay stored), leaving the private-address, Host and owner-password checks; default `1` (on once a dashboard user exists)
 COMMONS_RANK_WHAT_ONLY	Keyword side of a search keeps what is asked: an exact time ("10 days ago", used by the time window) and verbs about the telling ("mentioned", "something") are left out. `0` keeps every word, as before v0.40
 COMMONS_TAKEOVER_STALE	Seconds an unfinished schedule takeover job may stay open before a later missed run cancels it and gets its own; default 86400
+COMMONS_HOOK_PER_HOUR	Jobs the webhook (/hooks/<token>, {title, body}) may start per hour; more are refused; default 30

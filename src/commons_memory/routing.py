@@ -199,6 +199,78 @@ def slot_caps(agent: dict, model: str | None) -> tuple[int | None, int]:
     return cap, int(prof.get("max_concurrent") or (sum(slots.values()) if slots else 2))
 
 
+def pool(s: Store) -> list[dict]:
+    """The worker pool for the Orchestration page: each agent that takes work, and under it one seat per model it gave
+    slots to (plus one for the rest of its models): slots, what runs there now, usage left and how much of it would
+    reset unused."""
+    from . import quota as Q
+    from .messaging import LIVE_MODES, presence
+    held: dict[str, list[dict]] = {}
+    for r in s.q("SELECT st.id, st.title, st.job_id, st.status, st.deps, st.claimed_by, st.assigned_agent FROM subtasks st "
+                 "JOIN jobs j ON j.id=st.job_id WHERE j.status='running' AND st.assigned_agent IS NOT NULL AND "
+                 "st.status IN ('pending','claimed') AND st.type<>'tally'"):
+        deps = json.loads(r["deps"] or "[]")
+        deps = [str(x) for x in deps] if isinstance(deps, list) else []
+        if r["status"] == "pending" and s.q(  # still waiting on other work: holds no slot (as in Orchestrator._inflight)
+                f"SELECT 1 FROM subtasks WHERE id IN ({','.join('?' * len(deps)) or 'NULL'}) AND status<>'done' LIMIT 1",
+                tuple(deps)):
+            continue
+        d = s.q("SELECT model FROM routing_decisions WHERE subtask_id=? ORDER BY created_at DESC LIMIT 1", (r["id"],))
+        held.setdefault(r["claimed_by"] or r["assigned_agent"], []).append(
+            {"title": r["title"], "job_id": r["job_id"], "model": d[0]["model"] if d else None,
+             "running": r["status"] == "claimed"})
+    out = []
+    for a in s.q("SELECT * FROM agents WHERE profile IS NOT NULL AND profile NOT IN ('', '{}') ORDER BY name"):
+        a = dict(a)
+        prof = json.loads(a["profile"] or "{}")
+        if a["name"] == "api-seats" or not prof.get("expertise"):
+            continue
+        slots = prof.get("slots") or {}
+        cat = [c["model"] for c in agent_catalog(s, a["id"])]
+        mine, seats = held.get(a["id"], []), []
+
+        def key_of(model):  # the same rule slot_caps uses: the longest named slot that is part of the model's id
+            short = (model or "").split("/", 1)[-1].lower()
+            return max((k for k in slots if k != "*" and k in short), key=len, default="*")
+        for k in [k for k in slots if k != "*"] + ["*"]:
+            ms = [m for m in cat if key_of(m) == k]
+            use: dict[tuple, list[str]] = {}  # one seat can span usage groups (Gemini and Claude models): one line each
+            for m in ms or [k if k != "*" else None]:
+                room, ahead = Q.model_room(s, a["id"], m)
+                if room is not None:
+                    fam = {"anthropic": "Claude", "google": "Gemini", "openai": "GPT", "xai": "Grok"}.get(family(m), "")
+                    use.setdefault((round(room, 3), round(ahead, 3)), []).append(fam)
+            seats.append({"key": k, "label": k if k != "*" else ("Other models" if len(slots) > (1 if "*" in slots else 0) else "Any model"),
+                          "cap": slots.get(k), "models": ms, "steps": [x for x in mine if key_of(x["model"]) == k],
+                          "usage": [{"names": " and ".join(sorted({f for f in fams if f})) if len(use) > 1 else "",
+                                     "room": r, "expiring": e} for (r, e), fams in use.items()]})
+        pr = presence(s, a["id"])
+        out.append({"agent": a["name"], "live": pr["wake_mode"] in LIVE_MODES, "state": pr["state"],
+                    "total": slot_caps(a, None)[1], "busy": len(mine), "catalog": cat, "seats": seats})
+    return out
+
+
+def set_slots(s: Store, agent: str, key: str, n: int | None) -> dict:
+    """The owner sets how many runs one of an agent's models takes at once (n=None removes that model's own slots)."""
+    from .orchestrator import Profiles
+    from .store import CommonsError
+    a = s.get_agent(agent)
+    if not a:
+        raise CommonsError(f"unknown agent {agent}")
+    key = str(key or "").strip().lower()
+    if not key or (n is not None and not 1 <= int(n) <= 8):
+        raise CommonsError("give a model and 1 to 8 runs at once")
+    slots = dict(json.loads(a.get("profile") or "{}").get("slots") or {})
+    if n is None:
+        slots.pop(key, None)
+    else:
+        slots[key] = int(n)
+    slots.setdefault("*", 1)  # the rest of its models always keep a seat
+    Profiles(s).set(a["id"], slots=slots, max_concurrent=sum(slots.values()))
+    s.audit(None, "pool.slots", a["id"], {"key": key, "n": n})
+    return {"ok": True, "slots": slots, "total": sum(slots.values())}
+
+
 def family(model: str | None) -> str:
     m = (model or "").lower()
     parts = m.split("/")

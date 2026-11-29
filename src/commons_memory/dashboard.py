@@ -317,9 +317,13 @@ class API:
                 + [{"value": "rules", "label": "Simple rules", "hint": "keyword splitting; always works"}])
         return {"settings": {"plan_chain": S.get(self.s, "plan_chain"), "quota_routing": S.get(self.s, "quota_routing"),
                              "paused": self.o.paused()},
-                "chain_options": opts, "team": P.roster(self.s),
+                "chain_options": opts, "team": P.roster(self.s), "pool": self._pool(),
                 "totals": {k["status"]: k["n"] for k in tot} | {"cost_7d": round(cost, 4)},
                 "running": running, "recurring": rec, "recent": recent}
+
+    def _pool(self):
+        from .routing import pool
+        return pool(self.s)
 
     def kb_list(self, q):
         from .kb import KB
@@ -722,6 +726,9 @@ class API:
                      (cron, enabled, nxt, pattern, r[0]["id"]))
             self.s.audit(None, "recurring.update", r[0]["id"], {"cron": cron, "enabled": enabled, "pattern": pattern})
             return {"ok": True, "cron": cron, "enabled": bool(enabled), "pattern": pattern, "next_run": nxt}
+        if path == "/api/pool/slots":
+            from .routing import set_slots
+            return set_slots(self.s, body.get("agent") or "", body.get("key") or "", body.get("n"))
         if path == "/api/recurring/run":
             return {"ran": self.o.run_due(force=body.get("id") or "")}
         if path == "/api/killswitch":
@@ -1108,7 +1115,7 @@ def make_handler(api: API, token: str | None):
 # PIN exists they need the browser the owner unlocked with it
 OWNER_ONLY = ("/api/infra/extract", "/api/import/run", "/api/retro/", "/api/refile/start", "/api/setup/", "/api/vault/", "/api/mcp/approve", "/api/mcp/policy", "/api/mcp/add_preset",
               "/api/mcp/remove", "/api/trust/set", "/api/connect/key", "/api/connect/join", "/api/connect/wake", "/api/connect/join_close", "/api/routing/policy", "/api/routing/mode",
-              "/api/librarian/config", "/api/skill/review", "/api/killswitch", "/api/subtask/", "/api/job/retry",
+              "/api/librarian/config", "/api/skill/review", "/api/killswitch", "/api/pool/", "/api/subtask/", "/api/job/retry",
               "/api/agent/display", "/api/agent/introduce", "/api/msg/send", "/api/job/cancel", "/api/agent/update",
               "/api/item/delete", "/api/items/bulk", "/api/prefs/forget", "/api/infra/merge", "/api/infra/hide")
 
