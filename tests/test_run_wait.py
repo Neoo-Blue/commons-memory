@@ -97,7 +97,7 @@ def test_wait_is_clamped(store, monkeypatch):
     assert _clamp_wait(0) == 5
     assert _clamp_wait(1) == 5
     assert _clamp_wait(5) == 5
-    assert _clamp_wait(600) == 300
+    assert _clamp_wait(600) == 600
     assert _clamp_wait(1800) == 1800
     assert _clamp_wait(1801) == 1800
     assert _clamp_wait(10**9) == 1800
