@@ -238,8 +238,11 @@ def build_app(store: Store) -> Starlette:
 
     async def inhook(req: Request):  # outside events: GitHub webhooks or {title, body}; the URL token is the auth
         from .events import inbound
+        raw = await req.body()
+        if len(raw) > 262144:  # nothing a hook should send is this big; GitHub's own cap is far above what we read
+            return JSONResponse({"error": "payload too large"}, status_code=413)
         try:
-            b = await req.json()
+            b = json.loads(raw or b"{}")
         except Exception:  # noqa: BLE001
             b = {}
         try:
