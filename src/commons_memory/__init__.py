@@ -1,5 +1,5 @@
 """Commons: unified cross-AI memory hub (MCP gateway + SQLite store)."""
-__version__ = "0.47.1"
+__version__ = "0.48.0"
 
 
 def _ca_bundle() -> None:

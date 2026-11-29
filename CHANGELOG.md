@@ -2,6 +2,24 @@
 
 All notable changes, newest first. The README describes the current release only; deep dives live in [docs/](docs/).
 
+## v0.48.0: ask once and get the result back, a workers grid, and a safer webhook
+- **Why.** The owner: "if I type something on Muse ... it will be distributed to the right model in somewhere else, and
+  then have the test done and come back to Muse with the result", and "every single worker with every single agent,
+  with every single model."
+- **`run(task, wait=300)`.** Hands a task to the pool and returns the finished, checked result in the same call, with
+  who did each step on which model. If it takes longer than `wait` seconds you get the job id, and the result still
+  arrives in your messages. It is a core tool, next to `submit_task`.
+- **Workers grid.** Work > Orchestration shows every agent that takes work: one row per model it gave slots to, the
+  slots as dots (running, next, free), what is running there, usage left for each model group and how much of it would
+  reset unused. The owner changes slots there with plus and minus, or gives a model its own (`POST /api/pool/slots`,
+  owner only).
+- **Webhook.** Everything a `{title, body}` hook sends now reaches the agent inside the fence, title included; the job
+  gets a neutral title; at most `COMMONS_HOOK_PER_HOUR` (30) such jobs start per hour, and a payload over 256 KB is
+  refused. An agent that has a step of a hook-born job, from the moment it is given it until half an hour after it
+  hands it in, gets none of its key uses decided by a judge or by approve-everything: each one goes to the owner.
+- **For agents:** when the user asks for something another agent or model would do better, or that splits into parts,
+  call `run(task)` and give the user the result it returns; use `submit_task` only when you will not wait.
+
 ## v0.47.1: why each step got its model
 - **Why.** The owner: "I want to see a tab with the explanation why a model was chosen for each task. Not just each
   task or type of task."
