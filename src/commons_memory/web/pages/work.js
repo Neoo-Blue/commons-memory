@@ -606,6 +606,45 @@
     </article>`;
   }
 
+  function orWorker(a) {
+    const pct = x => Math.round(x * 100) + "%";
+    const seats = a.seats.map(s => {
+      const shared = s.cap == null && a.seats.length > 1;  // no slots of its own: it takes whichever of the total is free
+      const cap = shared ? 0 : s.cap == null ? a.total : s.cap, busy = s.steps.length;
+      const pips = Array.from({ length: Math.max(cap, busy) }, (_, i) => `<i class="${i < busy ? (s.steps[i].running ? "run" : "next") : ""}"></i>`).join("");
+      const usage = (s.usage || []).map(u => `<span>${u.names ? E(u.names) + ": " : ""}${u.room <= 0 ? `<span class="or-bad">out of usage</span>` : `${pct(u.room)} usage left`}${
+        u.expiring > 0.05 ? ` <span class="or-expiring">${pct(u.expiring)} would reset unused</span>` : ""}</span>`).join("");
+      return `<div class="or-seat">
+        <div class="or-seat-top">
+          <b title="${E((s.models || []).join(", "))}">${E(s.label)}</b>
+          <span class="or-pips" role="img" aria-label="${busy} of ${shared ? a.total : cap} slots busy">${pips}</span>
+          ${shared ? `<span class="or-shared">shares the ${a.total} above</span>
+          <button type="button" class="btn sm" onclick="orSlots(${J(a.agent)},'*',1)">Give them a slot</button>` : `<span class="or-step-ctl">
+            <button type="button" class="icon-btn sm" aria-label="One slot fewer for ${E(s.label)}" ${cap <= 1 ? "disabled" : ""} onclick="orSlots(${J(a.agent)},${J(s.key)},${cap - 1})">−</button>
+            <span class="or-cap">${cap}</span>
+            <button type="button" class="icon-btn sm" aria-label="One slot more for ${E(s.label)}" ${cap >= 8 ? "disabled" : ""} onclick="orSlots(${J(a.agent)},${J(s.key)},${cap + 1})">+</button>
+            ${s.key !== "*" ? `<button type="button" class="icon-btn sm" aria-label="Remove ${E(s.label)}'s own slots" onclick="orSlots(${J(a.agent)},${J(s.key)},null)">×</button>` : ""}
+          </span>`}
+        </div>
+        ${usage ? `<div class="or-seat-use">${usage}</div>` : ""}
+        ${s.steps.map(x => `<a href="#" class="or-seat-step" onclick="openJobDrawer(${J(x.job_id)});return false">${x.running ? "Running" : "Next"}: ${E(x.title)}${x.model ? ` <small>${E(x.model.split("/").pop())}</small>` : ""}</a>`).join("")}
+      </div>`;
+    }).join("");
+    const named = new Set(a.seats.map(s => s.key));
+    const free = (a.catalog || []).filter(m => !named.has(m.toLowerCase()));
+    return `<article class="card or-worker${a.live ? " on" : ""}">
+      <div class="or-worker-head"><span class="or-agent ${a.live ? "on" : ""}"><i></i>${E(a.agent)}</span>
+        <span class="or-worker-n">${a.busy} of ${a.total} busy${a.live ? "" : " · " + E(a.state || "offline")}</span></div>
+      ${seats}
+      ${free.length ? `<label class="or-add">Give a model its own slots <select onchange="if(this.value)orSlots(${J(a.agent)},this.value,1)"><option value="">Choose…</option>
+        ${free.map(m => `<option value="${E(m)}">${E(m)}</option>`).join("")}</select></label>` : ""}
+    </article>`;
+  }
+  window.orSlots = async function (agent, key, n) {
+    const r = await postRaw("pool/slots", { agent, key, n });
+    if (r && r.error) toast(r.error, "err"); else render();
+  };
+
   window.orChain = async function (op, i, val) {
     const c = (window._orChain || []).slice();
     if (op === "up" && i > 0) [c[i - 1], c[i]] = [c[i], c[i - 1]];
@@ -684,6 +723,12 @@
           Only give work to agents with usage left (keeps your reserve)</label>
         <div class="or-team">${(d.team || []).map(a => `<span class="or-agent ${a.state === "live" ? "on" : ""}" title="${E(Object.keys(a.good_at || {}).join(", "))}">
           <i></i>${E(a.agent)}<small>${a.state === "live" ? "online" : E(a.state || "offline")}${a.usage_left && a.usage_left !== "unknown" ? " · " + E(a.usage_left) + " left" : ""}</small></span>`).join("")}</div>
+      </section>
+
+      <section aria-label="Workers">
+        <h3 class="or-sec">Workers <span class="or-count">${(d.pool || []).reduce((n, a) => n + a.busy, 0)} of ${(d.pool || []).reduce((n, a) => n + a.total, 0)} slots busy</span></h3>
+        <div class="or-pool">${(d.pool || []).map(orWorker).join("") || `<p class="or-empty">No agent has said what it can do yet.</p>`}</div>
+        <p class="or-foot">A slot is one run at a time. Usage that would reset unused is spent first. Each agent's own worker must be started to take at least its total (its --parallel).</p>
       </section>
 
       <section aria-label="Running now">
