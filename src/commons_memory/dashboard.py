@@ -671,7 +671,11 @@ class API:
             from .skillpool import SkillPool
             sp, who = SkillPool(self.s), self.s.ensure_agent("dashboard-user")
             if path == "/api/skill/review":
-                return sp.review(body["name"], int(body["version"]), bool(body["approve"]), who, "via dashboard")
+                # The dashboard is the owner (the route is OWNER_ONLY): without by_user the pool treats this as the
+                # agent "dashboard-user" reviewing, so the owner could approve neither a skill imported from the
+                # dashboard (same author) nor a flagged version, which only the user may approve.
+                return sp.review(body["name"], int(body["version"]), bool(body["approve"]), who, "via dashboard",
+                                 by_user=True)
             if path == "/api/skill/rollback":
                 return sp.rollback(body["name"], int(body["version"]), who)
         if path == "/api/routing/decide":
