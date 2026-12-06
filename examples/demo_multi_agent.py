@@ -251,7 +251,7 @@ p1 = cs.save("shop-handoff", "Checkout refactor: cart extracted, tax rounding op
              {"notes": "Banker's rounding for tax.", "code: cart.py": big_ctx}, [{"path": "checkout/cart.py"}],
              agent_id=store.ensure_agent("claude-code"), project="shop")
 p2 = cs.save("shop-handoff", "Tax extracted; invoices next.", sections={"notes": "Tax done; invoices next."}, delta=True,
-             agent_id=store.ensure_agent("cursor"))
+             agent_id=store.ensure_agent("cursor"), project="shop")
 print("base pack:", p1["pack_id"], p1["tokens"], "| delta pack new chars:", p2["new_chars"], "reused:", p2["reused_chars"])
 cj = Orchestrator(store).submit("Add invoice PDFs", pattern="plan_execute_verify", project="shop",
                                 agent_id=store.ensure_agent("user"), context_pack=p2["pack_id"])
