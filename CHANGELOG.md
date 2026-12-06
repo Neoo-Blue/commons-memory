@@ -2,6 +2,15 @@
 
 All notable changes, newest first. The README describes the current release only; deep dives live in [docs/](docs/).
 
+## v0.48.1: the dashboard approves skills as the owner, and CI is green again
+- **Skill review from the dashboard** (PR #27). The dashboard reviewed as the agent `dashboard-user`, so it could not
+  approve a skill imported from the dashboard (same author) or a version the scanner flagged. The route is owner only,
+  so it now reviews as the user. Agents still cannot approve their own or flagged versions.
+- **Registration race** (PR #28). Two callers registering the same agent on a fresh database: the loser now gets the
+  existing row instead of an error. A look-alike of a different name still raises.
+- **Demo check** (PR #28). The multi-agent demo saves its delta pack in the same project as its parent, so the CLI
+  smoke step passes again.
+
 ## v0.48.0: ask once and get the result back, a workers grid, and a safer webhook
 - **Why.** The owner: "if I type something on Muse ... it will be distributed to the right model in somewhere else, and
   then have the test done and come back to Muse with the result", and "every single worker with every single agent,
