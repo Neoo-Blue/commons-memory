@@ -289,7 +289,7 @@ class Store:
             return self.register_agent(name, issue_key=False)["id"]
         except Exception as e:  # noqa: BLE001 - another process/thread registered it first (fresh DB race)
             a = self.get_agent(name)
-            if a and "unique" in str(e).lower():
+            if a:  # the loser may hit the look-alike-name guard, not the unique index: either way the row is its own
                 return a["id"]
             raise
 
