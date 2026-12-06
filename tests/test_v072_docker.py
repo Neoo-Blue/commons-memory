@@ -47,6 +47,21 @@ def test_ensure_agent_race_on_fresh_db(tmp_path):
     assert not errs and len(set(ids)) == 1
 
 
+def test_ensure_agent_lost_race_returns_existing_row(tmp_path, monkeypatch):
+    s = Store(str(tmp_path / "lost.db"))
+    aid = s.register_agent("librarian", issue_key=False)["id"]
+    real, calls = s.get_agent, []
+
+    def blind(name):  # the loser's two lookups (ensure_agent, register_agent) ran before the winner committed
+        calls.append(name)
+        return None if len(calls) <= 2 else real(name)
+    monkeypatch.setattr(s, "get_agent", blind)
+    assert s.ensure_agent("librarian") == aid  # register_agent hits the look-alike guard; the existing row is returned
+    monkeypatch.setattr(s, "get_agent", real)
+    with pytest.raises(CommonsError, match="other letters"):
+        s.ensure_agent("Librarian")  # a genuinely different look-alike name still raises
+
+
 def test_entrypoint_reads_file_secrets_and_builds_serve_args(tmp_path):
     sec = tmp_path / "tok"
     sec.write_text("from-secret")
