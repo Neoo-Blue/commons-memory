@@ -105,7 +105,7 @@
    ],
    "risk": {},
    "health": "tools/list",
-   "notes": "Headless: Authorization 'Basic <base64 email:api_token>' or 'Bearer <service-account key>' \u2014 store the full header value as the secret."
+   "notes": "Headless: Authorization 'Basic <base64 email:api_token>' or 'Bearer <service-account key>' — store the full header value as the secret."
   },
   "linear": {
    "title": "Linear",
@@ -618,6 +618,20 @@
    "risk": {},
    "health": "tools/list",
    "notes": "community/unverified: endpoint is user-specific; check Zapier's MCP page."
+  },
+  "healthvietnam": {
+   "title": "Health Vietnam",
+   "transport": "http",
+   "url": "https://healthvietnam.com/mcp",
+   "auth": "none",
+   "oauth": false,
+   "docs": "https://github.com/healthvietnam/healthvietnam.com",
+   "verified": false,
+   "verified_on": null,
+   "secrets": [],
+   "risk": {},
+   "health": "tools/list",
+   "notes": "community/unverified: 12 read-only tools for evidence-based medical guides, clinical calculators (WHO Asia-Pacific BMI, eGFR, HbA1c, TDEE), medical hubs, and 15-language directory; avoid sending PHI/PII."
   }
  }
 }
